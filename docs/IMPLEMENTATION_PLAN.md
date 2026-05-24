@@ -40,7 +40,7 @@ Verification:
 
 ## Milestone 1: API connection MVP
 
-Status: implementation-ready; awaiting live Hermes API Server smoke test.
+Status: API-level smoke test passed on local Hermes API Server; simulator/device UI validation remains.
 
 Objective: Let a user connect to a Hermes API Server and send one chat message.
 

@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import type { HermesSettings } from '../api/hermes';
+import { normalizeBaseUrl, type HermesSettings } from '../api/hermes';
 
 const BASE_URL_KEY = 'hermes.baseUrl';
 const API_KEY_KEY = 'hermes.apiKey';
@@ -18,7 +18,14 @@ export async function loadSettings(): Promise<HermesSettings> {
 
 export async function saveSettings(settings: HermesSettings): Promise<void> {
   await Promise.all([
-    SecureStore.setItemAsync(BASE_URL_KEY, settings.baseUrl.trim()),
+    SecureStore.setItemAsync(BASE_URL_KEY, normalizeBaseUrl(settings.baseUrl)),
     SecureStore.setItemAsync(API_KEY_KEY, settings.apiKey.trim()),
+  ]);
+}
+
+export async function clearSettings(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(BASE_URL_KEY),
+    SecureStore.deleteItemAsync(API_KEY_KEY),
   ]);
 }

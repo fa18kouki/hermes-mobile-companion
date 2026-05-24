@@ -22,7 +22,7 @@ Tech Stack: Expo SDK 56, React Native 0.85, TypeScript, Expo SecureStore, Hermes
 
 ## Milestone 0: Repository bootstrap
 
-Status: started.
+Status: complete.
 
 Deliverables:
 - Expo TypeScript app scaffold
@@ -39,6 +39,8 @@ Verification:
 ---
 
 ## Milestone 1: API connection MVP
+
+Status: implementation-ready; awaiting live Hermes API Server smoke test.
 
 Objective: Let a user connect to a Hermes API Server and send one chat message.
 

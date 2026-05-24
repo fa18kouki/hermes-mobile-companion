@@ -9,39 +9,119 @@ export type HermesHealth = {
   body: string;
 };
 
-const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '');
+export type HermesChatMessage = {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+};
+
+export type HermesApiError = Error & {
+  status?: number;
+  body?: string;
+};
+
+const DEFAULT_TIMEOUT_MS = 90_000;
+
+export function normalizeBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '');
+}
+
+export function validateBaseUrl(value: string): string | null {
+  const trimmed = normalizeBaseUrl(value);
+  if (!trimmed) {
+    return 'Hermes API Base URL is required.';
+  }
+
+  try {
+    const url = new URL(trimmed);
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      return 'Base URL must start with http:// or https://.';
+    }
+    return null;
+  } catch {
+    return 'Base URL is not a valid URL.';
+  }
+}
 
 const authHeaders = (apiKey: string): Record<string, string> => {
-  if (!apiKey.trim()) {
+  const trimmed = apiKey.trim();
+  if (!trimmed) {
     return {};
   }
 
   return {
-    Authorization: `Bearer ${apiKey.trim()}`,
+    Authorization: trimmed.toLowerCase().startsWith('bearer ')
+      ? trimmed
+      : `Bearer ${trimmed}`,
   };
 };
 
+async function requestWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') {
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s.`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readResponseText(response: Response): Promise<string> {
+  const text = await response.text();
+  return text.trim();
+}
+
+function makeApiError(status: number, body: string): HermesApiError {
+  const safeBody = body ? `: ${body.slice(0, 500)}` : '';
+  const error = new Error(`Hermes API error ${status}${safeBody}`) as HermesApiError;
+  error.status = status;
+  error.body = body;
+  return error;
+}
+
 export async function getHealth(settings: HermesSettings): Promise<HermesHealth> {
-  const baseUrl = trimTrailingSlash(settings.baseUrl.trim());
-  const response = await fetch(`${baseUrl}/health`, {
+  const baseUrl = normalizeBaseUrl(settings.baseUrl);
+  const validationError = validateBaseUrl(baseUrl);
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
+  const response = await requestWithTimeout(`${baseUrl}/health`, {
     method: 'GET',
     headers: authHeaders(settings.apiKey),
-  });
-  const body = await response.text();
+  }, 20_000);
+  const body = await readResponseText(response);
 
   return {
     ok: response.ok,
     status: response.status,
-    body,
+    body: body || response.statusText,
   };
 }
 
 export async function sendChatCompletion(
   settings: HermesSettings,
-  message: string,
+  messages: HermesChatMessage[],
 ): Promise<string> {
-  const baseUrl = trimTrailingSlash(settings.baseUrl.trim());
-  const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+  const baseUrl = normalizeBaseUrl(settings.baseUrl);
+  const validationError = validateBaseUrl(baseUrl);
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
+  const response = await requestWithTimeout(`${baseUrl}/v1/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -50,18 +130,17 @@ export async function sendChatCompletion(
     body: JSON.stringify({
       model: 'hermes-agent',
       stream: false,
-      messages: [
-        {
-          role: 'user',
-          content: message,
-        },
-      ],
+      messages,
     }),
   });
 
-  const text = await response.text();
+  const text = await readResponseText(response);
   if (!response.ok) {
-    throw new Error(`Hermes API error ${response.status}: ${text}`);
+    throw makeApiError(response.status, text);
+  }
+
+  if (!text) {
+    return '(Hermes returned an empty response.)';
   }
 
   let data: unknown;
